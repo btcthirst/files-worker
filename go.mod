@@ -5,8 +5,8 @@ go 1.24.0
 toolchain go1.24.10
 
 require (
-	github.com/gomutex/godocx v0.1.5
 	github.com/jung-kurt/gofpdf v1.16.2
+	github.com/ledongthuc/pdf v0.0.0-20240201131950-da5b75280b06
 	github.com/xuri/excelize/v2 v2.10.0
 )
 

@@ -23,6 +23,7 @@ func NewMixer(inputDir, outputDir string) *Mixer {
 		parsers: []DocumentParser{
 			NewXLSXParser(),
 			NewTXTParser(),
+			NewPDFParser(),
 		},
 		analyzer: NewAnalyzer(),
 		merger:   NewMerger(),

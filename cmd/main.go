@@ -6,9 +6,13 @@ import (
 
 	"github.com/btcthirst/files-worker/internal/creator"
 	"github.com/btcthirst/files-worker/internal/mixer"
+	"github.com/btcthirst/files-worker/internal/utils"
 )
 
 func main() {
+	if err := utils.CreateIfNotExists("workdir"); err != nil {
+		log.Fatalf("Failed to create workdir: %v", err)
+	}
 	//createFiles()
 	mixFiles()
 }

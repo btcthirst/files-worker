@@ -1,0 +1,51 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Output of the go coverage tool
+*.out
+
+# Go build cache
+go-build/
+
+# Dependency directories
+vendor/
+
+# Go workspace file
+go.work
+
+# IDE and editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Generated files
+workdir/*.xlsx
+workdir/*.pdf
+workdir/*.txt
+workdir/*.docx
+workdir/*.md
+workdir/*.json
+
+# Keep workdir directory but ignore its contents
+workdir/*
+!workdir/.gitkeep
+
+# Config files (optional - uncomment if you want to ignore)
+# config.json
+
+# Build artifacts
+/files-worker
+/main
+
+# Logs
+*.log

@@ -24,6 +24,7 @@ func NewMixer(inputDir, outputDir string) *Mixer {
 			NewXLSXParser(),
 			NewTXTParser(),
 			NewPDFParser(),
+			NewDOCXParser(),
 		},
 		analyzer: NewAnalyzer(),
 		merger:   NewMerger(),

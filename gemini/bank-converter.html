@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <title>Bank Editor PRO - Fixed Date</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-100 p-4 min-h-screen">
+    <div id="app" class="max-w-[1600px] mx-auto bg-white rounded-2xl shadow-2xl p-6">
+        
+        <div class="flex flex-col md:flex-row justify-between items-center mb-6 border-b pb-6 gap-4">
+            <div>
+                <h1 class="text-2xl font-black text-slate-800 uppercase tracking-tight">Редактор Журналу-ордера 311</h1>
+                <p class="text-sm text-slate-500">Виправлено обробку дат та додано редагування</p>
+            </div>
+            <div class="flex gap-3">
+                <input type="file" ref="fileInput" @change="handleFile" class="hidden" accept=".xlsx, .xls">
+                <button @click="$refs.fileInput.click()" class="bg-blue-600 text-white px-6 py-2.5 rounded-xl font-bold hover:bg-blue-700 shadow-lg shadow-blue-100 transition-all flex items-center">
+                    <span class="mr-2">📁</span> Завантажити файл
+                </button>
+                <button v-if="rows.length" @click="download" class="bg-green-600 text-white px-6 py-2.5 rounded-xl font-bold hover:bg-green-700 shadow-lg shadow-green-100 transition-all flex items-center">
+                    <span class="mr-2">💾</span> Експорт XLSX
+                </button>
+            </div>
+        </div>
+
+        <div v-if="rows.length" class="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+            <div class="p-4 bg-slate-50 rounded-xl border border-slate-200">
+                <div class="text-[10px] font-bold text-slate-400 uppercase">Оброблено</div>
+                <div class="text-xl font-black text-slate-700">{{ rows.length }} рядків</div>
+            </div>
+            <div class="p-4 bg-blue-50 rounded-xl border border-blue-100">
+                <div class="text-[10px] font-bold text-blue-400 uppercase">Оборот по Дт</div>
+                <div class="text-xl font-black text-blue-700">{{ totals.dt.toFixed(2) }}</div>
+            </div>
+            <div class="p-4 bg-green-50 rounded-xl border border-green-100">
+                <div class="text-[10px] font-bold text-green-400 uppercase">Оборот по Кт</div>
+                <div class="text-xl font-black text-green-700">{{ totals.kt.toFixed(2) }}</div>
+            </div>
+            <div class="p-4 bg-slate-900 rounded-xl shadow-lg">
+                <div class="text-[10px] font-bold text-slate-400 uppercase">Баланс</div>
+                <div class="text-xl font-black text-white">{{ (totals.dt - totals.kt).toFixed(2) }}</div>
+            </div>
+        </div>
+
+        <div v-if="rows.length" class="overflow-x-auto border rounded-xl shadow-sm">
+            <table class="w-full text-xs text-left border-collapse bg-white">
+                <thead class="bg-slate-50 sticky top-0 z-20 shadow-sm">
+                    <tr>
+                        <th class="p-3 border text-center font-bold" rowspan="2">№пп</th>
+                        <th class="p-3 border min-w-[280px]" rowspan="2">Постачальник (клікніть для редагування)</th>
+                        <th class="p-3 border text-center" rowspan="2">Дата</th>
+                        <th class="p-3 border text-center bg-blue-50/50" colspan="2">Дт рах. 311 (Надходження)</th>
+                        <th class="p-3 border text-center bg-green-50/50" colspan="6">З Кт 311 в Дт рахунків (Витрати)</th>
+                        <th class="p-3 border text-center" rowspan="2">Оборот Кт</th>
+                    </tr>
+                    <tr class="bg-slate-50/80">
+                        <th class="p-2 border text-center w-24">Сума</th>
+                        <th class="p-2 border text-center w-24 text-blue-600 font-bold italic">Обор.Дт</th>
+                        <th v-for="a in ['313','63','641','641.1','651','94']" :key="a" class="p-2 border text-center w-20">{{ a }}</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    <tr v-for="(row, idx) in rows" :key="idx" class="hover:bg-blue-50/30 transition-colors">
+                        <td class="p-3 border text-center text-slate-400 font-mono">{{ idx + 1 }}</td>
+                        <td class="p-3 border">
+                            <input v-model="row.displayName" class="w-full bg-transparent border-none focus:ring-1 focus:ring-blue-400 rounded px-1 font-semibold text-slate-700 outline-none">
+                            <div class="text-[9px] text-slate-400 mt-1 truncate max-w-sm" :title="row.purpose">{{ row.purpose }}</div>
+                        </td>
+                        <td class="p-3 border text-center whitespace-nowrap">{{ row.dateStr }}</td>
+                        
+                        <td class="p-3 border text-right font-bold text-blue-600 bg-blue-50/10">{{ row.isIncoming ? row.amount.toFixed(2) : '' }}</td>
+                        <td class="p-3 border text-right text-blue-400 italic">{{ row.isIncoming ? row.amount.toFixed(2) : '' }}</td>
+                        
+                        <td v-for="acc in ['313','63','641','641.1','651','94']" :key="acc" class="p-3 border text-center group relative">
+                            <div v-if="!row.isIncoming && row.targetAcc === acc" class="flex items-center justify-center">
+                                <input v-model.number="row.amount" type="number" step="0.01" class="w-full text-center bg-green-50 font-black text-green-700 border-none outline-none focus:ring-1 focus:ring-green-400 rounded">
+                            </div>
+                            <button v-else-if="!row.isIncoming" @click="row.targetAcc = acc" class="absolute inset-0 opacity-0 group-hover:opacity-100 bg-slate-100 text-slate-400 text-[9px] transition-opacity">
+                                вибрати {{ acc }}
+                            </button>
+                        </td>
+
+                        <td class="p-3 border text-right font-black text-slate-900 bg-slate-50/50">{{ !row.isIncoming ? row.amount.toFixed(2) : '' }}</td>
+                    </tr>
+                </tbody>
+                <tfoot class="bg-slate-900 text-white font-black text-xs">
+                    <tr>
+                        <td colspan="3" class="p-4 border-r text-right uppercase tracking-widest">Разом по журналу:</td>
+                        <td class="p-3 text-right text-blue-300">{{ totals.dt.toFixed(2) }}</td>
+                        <td class="p-3 text-right text-blue-400">{{ totals.dt.toFixed(2) }}</td>
+                        <td v-for="acc in ['313','63','641','641.1','651','94']" :key="acc" class="p-3 text-center border-x border-slate-700 text-green-300">
+                            {{ calculateAccTotal(acc).toFixed(2) }}
+                        </td>
+                        <td class="p-4 text-right bg-green-600">{{ totals.kt.toFixed(2) }}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, reactive, computed } = Vue;
+        const VALID_OR = ["1001","1002","1003","1004","1005","1005-a","1006","1007","1008","1009","1010","1011","1012","1013","1013-a","1014","1015","1016","1017","1018","1019","1020","1021","1022","1023","1024","1025","1026","1027","1028","1029","1030","1031","1032","1033","1034","1035","1036","2037","2038","2039","2040","2041","2042","2043","2044","2045","2046","2047","2048","2049","2050","2051","2052","2053","2054","2055","2056","2057","2058","2059","2060","2061","2062","2063","2064","2065","2066","2067","2068","2069","2070","2071","2072","3073","3074","3075","3076","3077","3078","3079","3080","3081","3082","3083","3084","3085","3086","3087","3088","3089","3090","3091","3092","3093","3094","3095","3096","3097","3098","3099","30100","30101","30102","30103","30104","30105","30106","30107","30108","40109","40110","40111","40112","40113","40114","40115","40116","40117","40118","40119","40120","40121","40122","40123","40124","40125","40126","40127","40128","40129","40130","40131","40132","40133","40134","40135","40136","40137","40138","40139","40140","40141","40142","40143","50144","50145","50146","50147","50148","50149","50150","50151","50152","50153","50154","50155","50156","50157","50158","50159","50160","50161","50162","50163","50164","50165","50166","50167","50168","50169","50170","50171","50172","50173","50174","50175","50176","50177","50178","50179","60180","60181","60182","60183","60184","60185","60186","60187","60188","60189","60190","60191","60192","60193","60194","60195","60196","60197","60198","60199","60200","60201","60202","60203","60204","60205","60206","60207","60208","60209","60210","60211","60212","60213"];
+
+        createApp({
+            setup() {
+                const rows = ref([]);
+                const stats = reactive({ total: 0 });
+
+                const totals = computed(() => {
+                    return rows.value.reduce((acc, r) => {
+                        if (r.isIncoming) acc.dt += r.amount;
+                        else acc.kt += r.amount;
+                        return acc;
+                    }, { dt: 0, kt: 0 });
+                });
+
+                const calculateAccTotal = (accCode) => {
+                    return rows.value.reduce((sum, r) => (!r.isIncoming && r.targetAcc === accCode ? sum + r.amount : sum), 0);
+                };
+
+                const handleFile = async (e) => {
+                    const data = await e.target.files[0].arrayBuffer();
+                    const wb = XLSX.read(data, { cellDates: true });
+                    const json = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+                    
+                    let hIdx = json.findIndex(r => r.some(c => /призначення платежу/i.test(String(c))));
+                    if (hIdx === -1) return alert("Не знайдено заголовок 'Призначення платежу'");
+                    
+                    const head = json[hIdx].map(c => String(c).toLowerCase().trim());
+                    const col = { d: head.indexOf('дата'), p: head.indexOf('призначення платежу'), a: head.indexOf('сума'), n: head.indexOf('назва ко') };
+
+                    rows.value = json.slice(hIdx + 1).map(r => {
+                        let amount = parseFloat(String(r[col.a] || 0).replace(/\s/g, '').replace(',', '.'));
+                        if (isNaN(amount) || amount === 0) return null;
+
+                        const isIncoming = amount > 0;
+                        const purpose = String(r[col.p] || "");
+                        const rawName = String(r[col.n] || "");
+                        
+                        let displayName = "";
+                        let targetAcc = "63";
+                        const pLow = purpose.toLowerCase();
+
+                        if (pLow.includes("комісія")) { displayName = "Комісія банку"; targetAcc = "94"; }
+                        else if (pLow.includes("військовий")) { displayName = "Військовий збір 5%"; targetAcc = "641"; }
+                        else if (pLow.includes("пдфо")) { displayName = "ПДФО 18%"; targetAcc = "641"; }
+                        else if (pLow.includes("єсв")) { displayName = "ЄСВ 22%"; targetAcc = "651"; }
+                        else if (pLow.includes("матеріали")) { displayName = rawName; }
+                        else {
+                            const pib = findPIB(purpose) || formatPIB(rawName);
+                            const acc = findAcc(purpose);
+                            displayName = `${pib}${acc ? '(' + acc + ')' : ''}`;
+                        }
+
+                        return {
+                            dateObj: parseExcelDate(r[col.d]),
+                            dateStr: formatStrDate(r[col.d]),
+                            displayName,
+                            purpose,
+                            amount: Math.abs(amount),
+                            isIncoming,
+                            targetAcc
+                        };
+                    }).filter(x => x).sort((a,b) => a.dateObj - b.dateObj);
+                };
+
+                // ВИПРАВЛЕНА ЛОГІКА ДАТИ
+                function parseExcelDate(v) {
+                    if (v instanceof Date && !isNaN(v)) return v;
+                    if (typeof v === 'number') return new Date(Math.round((v - 25569) * 86400 * 1000));
+                    if (typeof v === 'string') {
+                        // Спробувати формат DD.MM.YYYY
+                        const parts = v.split('.');
+                        if (parts.length === 3) return new Date(parts[2], parts[1] - 1, parts[0]);
+                        // Спробувати стандартний ISO
+                        const d = new Date(v);
+                        if (!isNaN(d)) return d;
+                    }
+                    return new Date(); // Заглушка, якщо зовсім нічого не підійшло
+                }
+
+                function formatStrDate(v) {
+                    const d = parseExcelDate(v);
+                    return d.toLocaleDateString('uk-UA');
+                }
+
+                function findPIB(t) {
+                    // Ваша логіка: якщо в рядку 7 частин (через кому), беремо останню (ПІБ)
+                    const parts = t.split(",");
+                    if (parts.length >= 7) {
+                        const pibFromComma = parts[6].trim();
+                        if (pibFromComma.length > 2) return formatPIB(pibFromComma);
+                    }
+    
+                    // Стандартний пошук за шаблоном (якщо ком немає або структура інша)
+                    const m = t.match(/[А-ЯЄІЇҐ][а-яєіїґ']+\s([А-ЯЄІЇҐ][а-яєіїґ']+\s[А-ЯЄІЇҐ][а-яєіїґ']+|[А-ЯЄІЇҐ]\.[А-ЯЄІЇҐ]\.)/); 
+                    return m ? formatPIB(m[0]) : null; 
+                }
+                function formatPIB(s) { const p = s.trim().split(/\s+/); return p.length >= 3 ? `${p[0]} ${p[1][0]}.${p[2][0]}.` : s; }
+                function findAcc(t) {
+                    const orM = t.match(/(?:о\/р|особ\.?|особовий|о\/р:)\s?(\d{4,5}-?[a-zа-я]?)/i);
+                    if (orM && VALID_OR.includes(orM[1].toLowerCase())) return orM[1];
+                    const kvM = t.match(/(?:кв\.?|квартира)\s?(\d+)/i);
+                    return kvM ? `кв.${kvM[1]}` : "";
+                }
+
+                const download = () => {
+                    const h = [
+                        ["№пп","Постачальник","Дата","Дт рах.311 Сума","Оборот по Дт","313","63","641","641.1","651","94","Оборот по Кт"],
+                        ["","","","","","","","","","","",""]
+                    ];
+                    const d = rows.value.map((r, i) => [
+                        i+1, r.displayName, r.dateStr, 
+                        r.isIncoming ? r.amount : "", r.isIncoming ? r.amount : "",
+                        !r.isIncoming && r.targetAcc==='313' ? r.amount : "",
+                        !r.isIncoming && r.targetAcc==='63' ? r.amount : "",
+                        !r.isIncoming && r.targetAcc==='641' ? r.amount : "",
+                        !r.isIncoming && r.targetAcc==='641.1' ? r.amount : "",
+                        !r.isIncoming && r.targetAcc==='651' ? r.amount : "",
+                        !r.isIncoming && r.targetAcc==='94' ? r.amount : "",
+                        !r.isIncoming ? r.amount : ""
+                    ]);
+                    
+                    // Додати рядок підсумків у файл
+                    const f = ["","РАЗОМ","", totals.value.dt, totals.value.dt, 
+                        calculateAccTotal('313'), calculateAccTotal('63'), 
+                        calculateAccTotal('641'), calculateAccTotal('641.1'), 
+                        calculateAccTotal('651'), calculateAccTotal('94'), totals.value.kt];
+                    
+                    const ws = XLSX.utils.aoa_to_sheet(h.concat(d).concat([f]));
+                    const wb = XLSX.utils.book_new();
+                    XLSX.utils.book_append_sheet(wb, ws, "Journal 311");
+                    XLSX.writeFile(wb, "Journal_311_Editable.xlsx");
+                };
+
+                return { rows, stats, totals, handleFile, download, calculateAccTotal };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

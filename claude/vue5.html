@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Обробка XLSX/DOCX файлів</title>
+  <script src="https://cdn.jsdelivr.net/npm/vue@3.3.4/dist/vue.global.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body>
+  <div id="app">
+    <div class="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-6">
+      <div class="max-w-6xl mx-auto">
+        <div class="bg-white rounded-lg shadow-lg p-6 mb-6">
+          <div class="flex items-center gap-3 mb-6">
+            <svg class="w-8 h-8 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
+            </svg>
+            <h1 class="text-2xl font-bold text-gray-800">
+              Обробка та об'єднання XLSX/DOCX файлів
+            </h1>
+          </div>
+
+          <div class="mb-6">
+            <div 
+              @drop.prevent="handleDrop"
+              @dragover.prevent="dragOver = true"
+              @dragleave.prevent="dragOver = false"
+              :class="{'border-indigo-500 bg-indigo-100': dragOver}"
+              class="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-indigo-300 rounded-lg cursor-pointer hover:border-indigo-500 transition-colors bg-indigo-50"
+              @click="triggerFileInput"
+            >
+              <div class="flex flex-col items-center justify-center pt-5 pb-6 pointer-events-none">
+                <svg class="w-10 h-10 mb-3 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path>
+                </svg>
+                <p class="mb-2 text-sm text-gray-700">
+                  <span class="font-semibold">Натисніть для завантаження</span> або перетягніть файли
+                </p>
+                <p class="text-xs text-gray-500">XLSX або DOCX файли</p>
+              </div>
+            </div>
+            <input
+              ref="fileInput"
+              type="file"
+              class="hidden"
+              multiple
+              accept=".xlsx,.xls,.docx"
+              @change="handleFileUpload"
+            />
+          </div>
+
+          <div v-if="files.length > 0" class="mb-4">
+            <h3 class="font-semibold mb-2 text-gray-700">Завантажені файли:</h3>
+            <ul class="list-disc list-inside text-sm text-gray-600">
+              <li v-for="(file, index) in files" :key="index">{{ file.name }}</li>
+            </ul>
+          </div>
+
+          <button
+            @click="processFiles"
+            :disabled="processing || files.length === 0"
+            class="w-full bg-indigo-600 text-white py-3 rounded-lg font-semibold hover:bg-indigo-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+          >
+            {{ processing ? 'Обробка...' : 'Обробити файли' }}
+          </button>
+
+          <div v-if="error" class="mt-4 p-4 bg-red-50 border border-red-200 rounded-lg flex items-start gap-3">
+            <svg class="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            <div class="text-red-800 text-sm">
+              <p class="font-semibold mb-1">Помилка обробки:</p>
+              <p class="whitespace-pre-wrap">{{ error }}</p>
+            </div>
+          </div>
+
+          <div v-if="result" class="mt-4 p-4 bg-green-50 border border-green-200 rounded-lg flex items-start gap-3">
+            <svg class="w-5 h-5 text-green-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+            </svg>
+            <p class="text-green-800 text-sm">
+              Успішно оброблено! Знайдено {{ result.rows.length }} унікальних записів.
+            </p>
+          </div>
+        </div>
+
+        <div v-if="result" class="bg-white rounded-lg shadow-lg p-6">
+          <div class="flex justify-between items-center mb-4">
+            <h2 class="text-xl font-bold text-gray-800">Результат об'єднання</h2>
+            <button
+              @click="downloadResult"
+              class="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg font-semibold hover:bg-green-700 transition-colors"
+            >
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+              </svg>
+              Завантажити XLSX
+            </button>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="min-w-full border-collapse border border-gray-300 text-sm">
+              <thead>
+                <tr class="bg-indigo-100">
+                  <th v-for="(col, index) in result.columns" :key="index" 
+                      class="border border-gray-300 px-4 py-2 text-left font-semibold text-gray-700">
+                    {{ col }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="(row, rowIndex) in result.rows" :key="rowIndex" 
+                    :class="rowIndex % 2 === 0 ? 'bg-white' : 'bg-gray-50'">
+                  <td v-for="(col, colIndex) in result.columns" :key="colIndex" 
+                      class="border border-gray-300 px-4 py-2 text-gray-700">
+                    {{ row[col] }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const { createApp } = Vue;
+
+    createApp({
+      data() {
+        return {
+          files: [],
+          processing: false,
+          result: null,
+          error: null,
+          dragOver: false
+        };
+      },
+      methods: {
+        triggerFileInput() {
+          this.$refs.fileInput.click();
+        },
+
+        handleDrop(event) {
+          this.dragOver = false;
+          
+          // Отримуємо файли з події drop
+          const droppedFiles = event.dataTransfer.files;
+          
+          if (!droppedFiles || droppedFiles.length === 0) {
+            this.error = 'Не вдалося отримати файли. Спробуйте ще раз.';
+            return;
+          }
+          
+          // Конвертуємо FileList в масив і фільтруємо
+          const filesArray = [];
+          for (let i = 0; i < droppedFiles.length; i++) {
+            const file = droppedFiles[i];
+            console.log('Перетягнутий файл:', file.name, 'Тип:', file.type, 'Розмір:', file.size);
+            
+            if (file.name.endsWith('.xlsx') || 
+                file.name.endsWith('.xls') || 
+                file.name.endsWith('.docx')) {
+              filesArray.push(file);
+            }
+          }
+          
+          if (filesArray.length === 0) {
+            this.error = 'Будь ласка, завантажте лише XLSX або DOCX файли';
+            return;
+          }
+          
+          console.log('Прийнято файлів:', filesArray.length);
+          this.files = filesArray;
+          this.error = null;
+          this.result = null;
+        },
+
+        handleFileUpload(event) {
+          this.files = Array.from(event.target.files);
+          this.error = null;
+          this.result = null;
+        },
+
+        findNameColumns(headers) {
+          const lowerHeaders = headers.map(h => h.toLowerCase().trim());
+          
+          const pibIndex = lowerHeaders.findIndex(h => 
+            h === 'піб' || h === 'пiб' || h === 'p.i.b' || h === 'full name'
+          );
+          
+          if (pibIndex !== -1) {
+            return { type: 'single', index: pibIndex, column: headers[pibIndex] };
+          }
+          
+          const prizvyscheIndex = lowerHeaders.findIndex(h => 
+            h.includes('прізвище') || h.includes('прiзвище') || h.includes('surname')
+          );
+          const imyaIndex = lowerHeaders.findIndex(h => 
+            h.includes("ім'я") || h.includes("iм'я") || h.includes('name') || h.includes('імя')
+          );
+          const pobatkoviIndex = lowerHeaders.findIndex(h => 
+            h.includes('батькові') || h.includes('побатькові') || h.includes('patronymic')
+          );
+          
+          if (prizvyscheIndex !== -1 && imyaIndex !== -1) {
+            return {
+              type: 'separate',
+              prizvyscheIndex,
+              imyaIndex,
+              pobatkoviIndex: pobatkoviIndex !== -1 ? pobatkoviIndex : null,
+              columns: {
+                prizvysche: headers[prizvyscheIndex],
+                imya: headers[imyaIndex],
+                pobatkovi: pobatkoviIndex !== -1 ? headers[pobatkoviIndex] : null
+              }
+            };
+          }
+          
+          return null;
+        },
+
+        extractFullName(row, nameConfig) {
+          if (!nameConfig) return null;
+          
+          if (nameConfig.type === 'single') {
+            return row[nameConfig.index]?.toString().trim() || null;
+          } else {
+            const prizvysche = row[nameConfig.prizvyscheIndex]?.toString().trim() || '';
+            const imya = row[nameConfig.imyaIndex]?.toString().trim() || '';
+            const pobatkovi = nameConfig.pobatkoviIndex !== null 
+              ? row[nameConfig.pobatkoviIndex]?.toString().trim() || ''
+              : '';
+            
+            return `${prizvysche} ${imya} ${pobatkovi}`.trim();
+          }
+        },
+
+        async parseXlsx(file) {
+          return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            
+            reader.onload = (e) => {
+              try {
+                const data = new Uint8Array(e.target.result);
+                const workbook = XLSX.read(data, { type: 'array' });
+                const sheetName = workbook.SheetNames[0];
+                const worksheet = workbook.Sheets[sheetName];
+                const jsonData = XLSX.utils.sheet_to_json(worksheet, { header: 1, defval: '' });
+                resolve(jsonData);
+              } catch (err) {
+                reject(new Error(`Помилка парсингу XLSX: ${err.message}`));
+              }
+            };
+            
+            reader.onerror = (e) => {
+              console.error('FileReader error:', e);
+              reject(new Error(`Не вдалося прочитати XLSX файл. Можливо файл пошкоджений.`));
+            };
+            
+            try {
+              reader.readAsArrayBuffer(file);
+            } catch (err) {
+              reject(new Error(`Не вдалося відкрити файл: ${err.message}`));
+            }
+          });
+        },
+
+        async parseDocx(file) {
+          return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            
+            reader.onload = async (e) => {
+              try {
+                const arrayBuffer = e.target.result;
+                
+                if (!arrayBuffer || arrayBuffer.byteLength === 0) {
+                  reject(new Error('Файл порожній або не читається'));
+                  return;
+                }
+                
+                // Спробуємо отримати HTML з таблицями
+                const result = await mammoth.convertToHtml({ arrayBuffer });
+                const html = result.value;
+                
+                // Створюємо тимчасовий елемент для парсингу HTML
+                const tempDiv = document.createElement('div');
+                tempDiv.innerHTML = html;
+                
+                // Шукаємо таблиці
+                const tables = tempDiv.querySelectorAll('table');
+                
+                if (tables.length === 0) {
+                  // Якщо таблиць немає, спробуємо текстовий варіант
+                  const textResult = await mammoth.extractRawText({ arrayBuffer });
+                  const text = textResult.value;
+                  
+                  const lines = text.split('\n').filter(line => line.trim());
+                  if (lines.length < 2) {
+                    reject(new Error('Не знайдено таблицю в DOCX файлі'));
+                    return;
+                  }
+                  
+                  const tableData = lines.map(line => 
+                    line.split(/\t+|\s{2,}/).map(cell => cell.trim())
+                  );
+                  
+                  resolve(tableData);
+                  return;
+                }
+                
+                // Обробляємо першу знайдену таблицю
+                const table = tables[0];
+                const rows = table.querySelectorAll('tr');
+                
+                const tableData = [];
+                rows.forEach(row => {
+                  const cells = row.querySelectorAll('td, th');
+                  const rowData = [];
+                  cells.forEach(cell => {
+                    rowData.push(cell.textContent.trim());
+                  });
+                  if (rowData.length > 0) {
+                    tableData.push(rowData);
+                  }
+                });
+                
+                if (tableData.length < 2) {
+                  reject(new Error('Таблиця в DOCX файлі порожня або містить менше 2 рядків'));
+                  return;
+                }
+                
+                resolve(tableData);
+              } catch (err) {
+                console.error('DOCX parsing error:', err);
+                reject(new Error(`Помилка парсингу DOCX: ${err.message}`));
+              }
+            };
+            
+            reader.onerror = (e) => {
+              console.error('FileReader error for DOCX:', e);
+              reject(new Error(`Не вдалося прочитати DOCX файл. Можливо файл пошкоджений.`));
+            };
+            
+            try {
+              reader.readAsArrayBuffer(file);
+            } catch (err) {
+              reject(new Error(`Не вдалося відкрити DOCX файл: ${err.message}`));
+            }
+          });
+        },
+
+        mergeData(allTablesData) {
+          const mergedMap = new Map();
+          const allColumns = new Set();
+
+          allTablesData.forEach(tableData => {
+            tableData.headers.forEach(header => {
+              if (header && header.trim()) {
+                allColumns.add(header.trim());
+              }
+            });
+          });
+
+          allTablesData.forEach(({ headers, rows, nameConfig }) => {
+            rows.forEach(row => {
+              const fullName = this.extractFullName(row, nameConfig);
+              if (!fullName) return;
+
+              if (!mergedMap.has(fullName)) {
+                mergedMap.set(fullName, { 'ПІБ': fullName });
+              }
+
+              const existingRow = mergedMap.get(fullName);
+
+              headers.forEach((header, index) => {
+                if (!header || !header.trim()) return;
+                
+                const cleanHeader = header.trim();
+                const cellValue = row[index]?.toString().trim();
+                
+                if (!cellValue) return;
+
+                if (nameConfig.type === 'separate') {
+                  if (index === nameConfig.prizvyscheIndex || 
+                      index === nameConfig.imyaIndex || 
+                      index === nameConfig.pobatkoviIndex) {
+                    return;
+                  }
+                } else if (nameConfig.type === 'single' && index === nameConfig.index) {
+                  return;
+                }
+
+                if (!existingRow[cleanHeader]) {
+                  existingRow[cleanHeader] = cellValue;
+                } else if (existingRow[cleanHeader] !== cellValue) {
+                  const existingValues = existingRow[cleanHeader].split('/');
+                  if (!existingValues.includes(cellValue)) {
+                    existingRow[cleanHeader] += '/' + cellValue;
+                  }
+                }
+              });
+            });
+          });
+
+          return { mergedMap, allColumns: Array.from(allColumns) };
+        },
+
+        async processFiles() {
+          if (this.files.length === 0) {
+            this.error = 'Будь ласка, завантажте файли';
+            return;
+          }
+
+          this.processing = true;
+          this.error = null;
+          this.result = null;
+
+          try {
+            const allTablesData = [];
+
+            for (const file of this.files) {
+              try {
+                console.log(`Обробка файлу: ${file.name}`);
+                let tableData;
+                
+                if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+                  tableData = await this.parseXlsx(file);
+                } else if (file.name.endsWith('.docx')) {
+                  tableData = await this.parseDocx(file);
+                } else {
+                  console.log(`Пропущено файл: ${file.name}`);
+                  continue;
+                }
+
+                console.log(`Дані з файлу ${file.name}:`, tableData);
+
+                if (!tableData || tableData.length < 2) {
+                  console.log(`Файл ${file.name} містить недостатньо даних`);
+                  continue;
+                }
+
+                const headers = tableData[0].map(h => h?.toString().trim() || '');
+                const rows = tableData.slice(1).filter(row => 
+                  row.some(cell => cell !== null && cell !== undefined && cell !== '')
+                );
+
+                console.log(`Заголовки з ${file.name}:`, headers);
+                console.log(`Рядків даних: ${rows.length}`);
+
+                const nameConfig = this.findNameColumns(headers);
+                
+                if (nameConfig) {
+                  console.log(`Знайдено конфігурацію імен для ${file.name}:`, nameConfig);
+                  allTablesData.push({ headers, rows, nameConfig, fileName: file.name });
+                } else {
+                  console.log(`Не знайдено колонок з іменами в ${file.name}`);
+                }
+              } catch (fileError) {
+                console.error(`Помилка обробки файлу ${file.name}:`, fileError);
+                this.error = `Помилка в файлі "${file.name}":\n${fileError.message}`;
+                this.processing = false;
+                return;
+              }
+            }
+
+            if (allTablesData.length === 0) {
+              this.error = 'Не знайдено таблиць з колонками ПІБ або Прізвище/Ім\'я/По батькові\n\nПеревірте, що ваші файли містять таблиці з одним з таких заголовків:\n- ПІБ\n- Прізвище + Ім\'я (+ По батькові)';
+              this.processing = false;
+              return;
+            }
+
+            console.log(`Всього таблиць для об'єднання: ${allTablesData.length}`);
+
+            const { mergedMap, allColumns } = this.mergeData(allTablesData);
+
+            const finalColumns = ['№', 'ПІБ', ...allColumns.filter(col => 
+              !['№', 'ПІБ', 'Прізвище', "Ім'я", 'По батькові', 'Імя'].includes(col)
+            )];
+
+            const finalRows = Array.from(mergedMap.values()).map((row, index) => {
+              const newRow = { '№': index + 1 };
+              finalColumns.forEach(col => {
+                newRow[col] = row[col] || '';
+              });
+              return newRow;
+            });
+
+            console.log(`Фінальних записів: ${finalRows.length}`);
+            this.result = { columns: finalColumns, rows: finalRows };
+          } catch (err) {
+            console.error('Загальна помилка обробки:', err);
+            this.error = `Помилка обробки:\n${err.message}\n\nДеталі в консолі браузера (F12)`;
+          } finally {
+            this.processing = false;
+          }
+        },
+
+        downloadResult() {
+          if (!this.result) return;
+
+          const ws = XLSX.utils.json_to_sheet(this.result.rows);
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, 'Об\'єднані дані');
+          XLSX.writeFile(wb, 'merged_data.xlsx');
+        }
+      }
+    }).mount('#app');
+  </script>
+</body>
+</html>

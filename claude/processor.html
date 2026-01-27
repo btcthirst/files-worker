@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Обробка табличних даних XLSX</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+            overflow: hidden;
+        }
+
+        .header {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+
+        .header h1 {
+            font-size: 28px;
+            margin-bottom: 10px;
+        }
+
+        .header p {
+            opacity: 0.9;
+            font-size: 14px;
+        }
+
+        .upload-section {
+            padding: 40px;
+            text-align: center;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .upload-area {
+            border: 3px dashed #667eea;
+            border-radius: 8px;
+            padding: 60px 20px;
+            background: #f8f9ff;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .upload-area:hover {
+            background: #f0f2ff;
+            border-color: #764ba2;
+        }
+
+        .upload-area.dragover {
+            background: #e8ebff;
+            border-color: #764ba2;
+            transform: scale(1.02);
+        }
+
+        .upload-icon {
+            font-size: 48px;
+            margin-bottom: 15px;
+        }
+
+        .file-input {
+            display: none;
+        }
+
+        .btn {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: 600;
+            transition: transform 0.2s ease;
+            margin-top: 15px;
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .controls {
+            padding: 30px 40px;
+            background: #f8f9fa;
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            align-items: center;
+        }
+
+        .status {
+            flex: 1;
+            min-width: 200px;
+            padding: 12px 20px;
+            background: white;
+            border-radius: 6px;
+            border-left: 4px solid #667eea;
+        }
+
+        .status.success {
+            border-color: #10b981;
+            color: #065f46;
+        }
+
+        .status.error {
+            border-color: #ef4444;
+            color: #991b1b;
+        }
+
+        .statistics {
+            padding: 20px 40px;
+            background: #f0f9ff;
+            border-bottom: 1px solid #e0e0e0;
+        }
+
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 20px;
+        }
+
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+            text-align: center;
+        }
+
+        .stat-value {
+            font-size: 32px;
+            font-weight: bold;
+            color: #667eea;
+            margin-bottom: 5px;
+        }
+
+        .stat-label {
+            font-size: 14px;
+            color: #6b7280;
+        }
+
+        .table-container {
+            padding: 40px;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+        }
+
+        th {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 15px;
+            text-align: left;
+            font-weight: 600;
+            font-size: 13px;
+            white-space: nowrap;
+        }
+
+        td {
+            padding: 12px 15px;
+            border-bottom: 1px solid #e0e0e0;
+            font-size: 14px;
+        }
+
+        tr:hover {
+            background: #f8f9ff;
+        }
+
+        tr:last-child td {
+            border-bottom: none;
+        }
+
+        .empty-state {
+            text-align: center;
+            padding: 60px 20px;
+            color: #6b7280;
+        }
+
+        .empty-state-icon {
+            font-size: 64px;
+            margin-bottom: 20px;
+            opacity: 0.3;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                margin: 10px;
+            }
+
+            .header h1 {
+                font-size: 22px;
+            }
+
+            .upload-section, .table-container {
+                padding: 20px;
+            }
+
+            th, td {
+                padding: 10px;
+                font-size: 12px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>📊 Обробка табличних даних XLSX</h1>
+            <p>Завантажте файл Excel для автоматичної обробки та конвертації даних</p>
+        </div>
+
+        <div class="upload-section">
+            <div class="upload-area" id="uploadArea">
+                <div class="upload-icon">📁</div>
+                <h3>Перетягніть XLSX файл сюди</h3>
+                <p style="margin: 10px 0; color: #6b7280;">або</p>
+                <button class="btn" onclick="document.getElementById('fileInput').click()">
+                    Вибрати файл
+                </button>
+                <input type="file" id="fileInput" class="file-input" accept=".xlsx,.xls">
+            </div>
+        </div>
+
+        <div class="controls">
+            <div class="status" id="status">
+                Очікування файлу...
+            </div>
+            <button class="btn" id="processBtn" disabled onclick="processData()">
+                🔄 Обробити дані
+            </button>
+            <button class="btn" id="downloadBtn" disabled onclick="downloadResults()">
+                ⬇️ Завантажити результат
+            </button>
+        </div>
+
+        <div class="statistics" id="statisticsSection" style="display: none;">
+            <h3 style="margin-bottom: 20px; color: #1f2937;">📈 Статистика обробки</h3>
+            <div class="stats-grid">
+                <div class="stat-card">
+                    <div class="stat-value" id="statTotal">0</div>
+                    <div class="stat-label">Всього записів</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" id="statProcessed">0</div>
+                    <div class="stat-label">Оброблено</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" id="statIncoming">0</div>
+                    <div class="stat-label">Вхідних платежів</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-value" id="statOutgoing">0</div>
+                    <div class="stat-label">Вихідних платежів</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-container">
+            <div id="tableWrapper">
+                <div class="empty-state">
+                    <div class="empty-state-icon">📋</div>
+                    <h3>Немає даних для відображення</h3>
+                    <p>Завантажте XLSX файл для початку роботи</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Глобальні змінні для зберігання даних
+        let sourceData = [];
+        let processedData = [];
+        let workbook = null;
+        let statistics = {
+            total: 0,
+            processed: 0,
+            incoming: 0,
+            outgoing: 0
+        };
+
+        // Ініціалізація елементів DOM
+        const uploadArea = document.getElementById('uploadArea');
+        const fileInput = document.getElementById('fileInput');
+        const status = document.getElementById('status');
+        const processBtn = document.getElementById('processBtn');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const tableWrapper = document.getElementById('tableWrapper');
+        const statisticsSection = document.getElementById('statisticsSection');
+
+        // Обробка drag & drop
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const file = e.dataTransfer.files[0];
+            if (file) handleFile(file);
+        });
+
+        // Обробка вибору файлу
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) handleFile(file);
+        });
+
+        /**
+         * Обробка завантаженого файлу Excel
+         * @param {File} file - Завантажений XLSX файл
+         */
+        function handleFile(file) {
+            if (!file.name.match(/\.(xlsx|xls)$/)) {
+                updateStatus('Помилка: Будь ласка, завантажте файл Excel (.xlsx або .xls)', 'error');
+                return;
+            }
+
+            updateStatus('Завантаження файлу...', '');
+
+            const reader = new FileReader();
+            
+            reader.onload = (e) => {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    workbook = XLSX.read(data, { type: 'array' });
+                    
+                    // Читаємо перший аркуш
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    sourceData = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+                    
+                    updateStatus(`Файл завантажено: ${file.name} (${sourceData.length} рядків)`, 'success');
+                    processBtn.disabled = false;
+                    
+                    displaySourceTable();
+                } catch (error) {
+                    updateStatus(`Помилка читання файлу: ${error.message}`, 'error');
+                }
+            };
+
+            reader.onerror = () => {
+                updateStatus('Помилка завантаження файлу', 'error');
+            };
+
+            reader.readAsArrayBuffer(file);
+        }
+
+        /**
+         * Відображення вихідної таблиці
+         */
+        function displaySourceTable() {
+            if (sourceData.length === 0) return;
+
+            let html = '<h3 style="margin-bottom: 20px;">Вихідні дані:</h3>';
+            html += '<table><thead><tr>';
+            
+            // Заголовки (перший рядок)
+            sourceData[0].forEach(header => {
+                html += `<th>${header || ''}</th>`;
+            });
+            html += '</tr></thead><tbody>';
+
+            // Дані (пропускаємо перший рядок з заголовками)
+            for (let i = 1; i < Math.min(sourceData.length, 51); i++) {
+                html += '<tr>';
+                sourceData[i].forEach(cell => {
+                    html += `<td>${cell !== undefined && cell !== null ? cell : ''}</td>`;
+                });
+                html += '</tr>';
+            }
+
+            html += '</tbody></table>';
+            
+            if (sourceData.length > 51) {
+                html += `<p style="margin-top: 15px; color: #6b7280; text-align: center;">
+                    Показано перші 50 рядків з ${sourceData.length - 1}
+                </p>`;
+            }
+
+            tableWrapper.innerHTML = html;
+        }
+
+        /**
+         * Парсинг ПІБ з тексту
+         * @param {string} text - Текст для парсингу
+         * @returns {string|null} - ПІБ у форматі "Іванов І.І." або null
+         */
+        function extractPIB(text) {
+            if (!text) return null;
+            
+            text = String(text);
+            
+            // Шукаємо формат: Іванов Іван Іванович
+            const fullNamePattern = /([А-ЯІЇЄҐ][а-яіїєґ']+)\s+([А-ЯІЇЄҐ][а-яіїєґ']+)\s+([А-ЯІЇЄҐ][а-яіїєґ']+)/g;
+            const fullNameMatch = text.match(fullNamePattern);
+            
+            if (fullNameMatch) {
+                const parts = fullNameMatch[0].split(/\s+/);
+                if (parts.length === 3) {
+                    return `${parts[0]} ${parts[1].charAt(0)}.${parts[2].charAt(0)}.`;
+                }
+            }
+            
+            // Шукаємо формат: Іванов І.І.
+            const shortNamePattern = /([А-ЯІЇЄҐ][а-яіїєґ']+)\s+([А-ЯІЇЄҐ]\.){1,2}([А-ЯІЇЄҐ]\.)?/g;
+            const shortNameMatch = text.match(shortNamePattern);
+            
+            if (shortNameMatch) {
+                return shortNameMatch[0].trim();
+            }
+            
+            return null;
+        }
+
+        /**
+         * Парсинг особового рахунку з тексту
+         * @param {string} text - Текст для парсингу
+         * @returns {string|null} - Номер особового рахунку або null
+         */
+        function extractPersonalAccount(text) {
+            if (!text) return null;
+            
+            text = String(text);
+            
+            // Шукаємо "О/р 1234", "о/р: 1234", "особовий 1234", "особ.рахунок 1234"
+            const patterns = [
+                /[Оо]\/[Рр][\s:]*(\d{4,5})/,
+                /особов[ия][йї][\s:]*(\d{4,5})/i,
+                /особ\.?\s*рахун[ок]+[\s:]*(\d{4,5})/i
+            ];
+            
+            for (const pattern of patterns) {
+                const match = text.match(pattern);
+                if (match) {
+                    return match[1];
+                }
+            }
+            
+            // Шукаємо 4-5 цифр після коми (після ПІБ)
+            const digitsAfterComma = /,\s*(\d{4,5})\b/;
+            const match = text.match(digitsAfterComma);
+            if (match) {
+                return match[1];
+            }
+            
+            return null;
+        }
+
+        /**
+         * Парсинг номеру квартири з тексту
+         * @param {string} text - Текст для парсингу
+         * @returns {string|null} - Номер квартири або null
+         */
+        function extractApartment(text) {
+            if (!text) return null;
+            
+            text = String(text);
+            
+            // Шукаємо "кв. 1", "Кв. 32", "кв 159"
+            const pattern = /[Кк][Вв]\.?\s*(\d+)/;
+            const match = text.match(pattern);
+            
+            if (match) {
+                return match[1];
+            }
+            
+            return null;
+        }
+
+        /**
+         * Визначення типу вихідного платежу
+         * @param {string} purpose - Призначення платежу
+         * @returns {string|null} - Тип платежу або null
+         */
+        function getOutgoingPaymentType(purpose) {
+            if (!purpose) return null;
+            
+            const text = String(purpose).toLowerCase();
+            
+            if (text.includes('комісія за виконання платежів') || text.includes('комісія за обслуговування рахунку')) {
+                return 'Комісія банку';
+            }
+            if (text.includes('військовий збір') || text.includes('вiйськовий збiр')) {
+                return 'Військовий збір 5%';
+            }
+            if (text.includes('пдфо') || text.includes('18%')) {
+                return 'ПДФО 18%';
+            }
+            if (text.includes('єсв') || text.includes('есв') || text.includes('22%')) {
+                return 'ЄСВ 22%';
+            }
+            
+            return null;
+        }
+
+        /**
+         * Парсинг дати з різних форматів
+         * @param {string|number} dateValue - Значення дати
+         * @returns {Date|null} - Об'єкт Date або null
+         */
+        function parseDate(dateValue) {
+            if (!dateValue) return null;
+            
+            // Якщо це Excel serial date number
+            if (typeof dateValue === 'number') {
+                const date = XLSX.SSF.parse_date_code(dateValue);
+                return new Date(date.y, date.m - 1, date.d);
+            }
+            
+            // Спроба парсингу як рядка
+            const parsed = new Date(dateValue);
+            if (!isNaN(parsed.getTime())) {
+                return parsed;
+            }
+            
+            return null;
+        }
+
+        /**
+         * Форматування дати у DD.MM.YYYY
+         * @param {Date} date - Об'єкт дати
+         * @returns {string} - Форматована дата
+         */
+        function formatDate(date) {
+            if (!date) return '';
+            
+            const day = String(date.getDate()).padStart(2, '0');
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const year = date.getFullYear();
+            
+            return `${day}.${month}.${year}`;
+        }
+
+        /**
+         * Обробка даних з першого формату у другий
+         */
+        function processData() {
+            try {
+                updateStatus('Обробка даних...', '');
+                processedData = [];
+                
+                // Скидаємо статистику
+                statistics = { total: 0, processed: 0, incoming: 0, outgoing: 0 };
+
+                // Пропускаємо заголовок (рядок 0)
+                const dataRows = [];
+                
+                for (let i = 1; i < sourceData.length; i++) {
+                    const row = sourceData[i];
+                    
+                    // Перевіряємо чи рядок не пустий
+                    if (!row || row.length === 0) continue;
+                    
+                    statistics.total++;
+                    
+                    // Індекси колонок (припускаємо стандартну структуру)
+                    // 0: №, 1: Дата прд, 2: Час проа, 3: Сума, 4: Валюта, 5: Признача, 6: ЄДРПОУ, 7: Назва ко, 8: Рахунок, 9: МФО кон, 10: Референс
+                    
+                    const date = parseDate(row[1]);
+                    const amount = row[3];
+                    const purpose = row[5] || '';
+                    const contractor = row[7] || '';
+                    
+                    // Визначаємо тип платежу (вхідний/вихідний) за сумою
+                    const isIncoming = amount > 0;
+                    
+                    if (isIncoming) {
+                        statistics.incoming++;
+                    } else {
+                        statistics.outgoing++;
+                    }
+                    
+                    let supplier = '';
+                    let personalAccount = '';
+                    let apartment = '';
+                    
+                    if (isIncoming) {
+                        // Вхідний платіж - обробляємо ПІБ та о/р
+                        
+                        // Якщо 7 частин через кому, беремо останню
+                        const purposeParts = String(purpose).split(',');
+                        let searchText = purpose;
+                        
+                        if (purposeParts.length === 7) {
+                            searchText = purposeParts[purposeParts.length - 1];
+                        }
+                        
+                        // Шукаємо ПІБ
+                        let pib = extractPIB(searchText);
+                        
+                        // Якщо не знайдено в призначенні, шукаємо в контрагенті
+                        if (!pib) {
+                            pib = extractPIB(contractor);
+                        }
+                        
+                        // Шукаємо особовий рахунок
+                        personalAccount = extractPersonalAccount(searchText) || '';
+                        
+                        // Якщо не знайдено о/р, шукаємо квартиру
+                        if (!personalAccount) {
+                            apartment = extractApartment(searchText) || '';
+                        }
+                        
+                        // Формуємо постачальника
+                        if (pib) {
+                            if (personalAccount) {
+                                supplier = `${pib}(о/р ${personalAccount})`;
+                            } else if (apartment) {
+                                supplier = `${pib}(кв. ${apartment})`;
+                            } else {
+                                supplier = pib;
+                            }
+                        } else {
+                            supplier = contractor;
+                        }
+                        
+                    } else {
+                        // Вихідний платіж
+                        const paymentType = getOutgoingPaymentType(purpose);
+                        
+                        if (paymentType) {
+                            supplier = paymentType;
+                        } else if (purpose.toLowerCase().includes('оплата за матеріали')) {
+                            supplier = contractor;
+                        } else {
+                            supplier = contractor || purpose;
+                        }
+                    }
+                    
+                    dataRows.push({
+                        date: date,
+                        npp: row[0] || '',
+                        postachalnik: supplier,
+                        data: date,
+                        dt_rah_311_suma: Math.abs(amount) || '',
+                        oborot_dt: Math.abs(amount) || '',
+                        empty: '',
+                        kt_641: '',
+                        kt_641_1: '',
+                        kt_651: '',
+                        kt_94: '',
+                        oborot_kt: ''
+                    });
+                    
+                    statistics.processed++;
+                }
+
+                // Сортуємо за датою (зростаюча)
+                dataRows.sort((a, b) => {
+                    if (!a.date || !b.date) return 0;
+                    return a.date - b.date;
+                });
+
+                // Перенумеровуємо після сортування
+                dataRows.forEach((row, index) => {
+                    row.npp = index + 1;
+                    processedData.push(row);
+                });
+
+                updateStatus(`Оброблено ${statistics.processed} записів з ${statistics.total}`, 'success');
+                downloadBtn.disabled = false;
+                
+                displayStatistics();
+                displayProcessedTable();
+            } catch (error) {
+                updateStatus(`Помилка обробки: ${error.message}`, 'error');
+                console.error('Детальна помилка:', error);
+            }
+        }
+
+        /**
+         * Відображення статистики
+         */
+        function displayStatistics() {
+            statisticsSection.style.display = 'block';
+            document.getElementById('statTotal').textContent = statistics.total;
+            document.getElementById('statProcessed').textContent = statistics.processed;
+            document.getElementById('statIncoming').textContent = statistics.incoming;
+            document.getElementById('statOutgoing').textContent = statistics.outgoing;
+        }
+
+        /**
+         * Відображення обробленої таблиці
+         */
+        function displayProcessedTable() {
+            let html = '<h3 style="margin-bottom: 20px;">Оброблені дані (відсортовано за датою):</h3>';
+            html += `<table>
+                <thead>
+                    <tr>
+                        <th>№пп</th>
+                        <th>Постачальник</th>
+                        <th>Дата</th>
+                        <th>Дт рах.311<br>Сума</th>
+                        <th>Оборот по<br>Дт</th>
+                        <th>313</th>
+                        <th>с Кт 311 в Дт рахунків<br>641</th>
+                        <th>641-1</th>
+                        <th>651</th>
+                        <th>94</th>
+                        <th>Оборот по<br>Кт</th>
+                    </tr>
+                </thead>
+                <tbody>`;
+
+            processedData.forEach(row => {
+                html += `<tr>
+                    <td>${row.npp}</td>
+                    <td>${row.postachalnik}</td>
+                    <td>${formatDate(row.data)}</td>
+                    <td>${row.dt_rah_311_suma}</td>
+                    <td>${row.oborot_dt}</td>
+                    <td>${row.empty}</td>
+                    <td>${row.kt_641}</td>
+                    <td>${row.kt_641_1}</td>
+                    <td>${row.kt_651}</td>
+                    <td>${row.kt_94}</td>
+                    <td>${row.oborot_kt}</td>
+                </tr>`;
+            });
+
+            html += '</tbody></table>';
+            tableWrapper.innerHTML = html;
+        }
+
+        /**
+         * Завантаження результатів у форматі XLSX
+         */
+        function downloadResults() {
+            try {
+                // Створюємо новий workbook
+                const wb = XLSX.utils.book_new();
+                
+                // Формуємо дані для експорту
+                const exportData = [
+                    ['№пп', 'Постачальник', 'Дата', 'Дт рах.311 Сума', 'Оборот по Дт', '313', 
+                     'с Кт 311 в Дт рахунків 641', '641-1', '651', '94', 'Оборот по Кт']
+                ];
+
+                processedData.forEach(row => {
+                    exportData.push([
+                        row.npp, 
+                        row.postachalnik, 
+                        formatDate(row.data), 
+                        row.dt_rah_311_suma, 
+                        row.oborot_dt, 
+                        row.empty, 
+                        row.kt_641, 
+                        row.kt_641_1, 
+                        row.kt_651, 
+                        row.kt_94, 
+                        row.oborot_kt
+                    ]);
+                });
+
+                // Додаємо статистику в окремий аркуш
+                const statsData = [
+                    ['Статистика обробки'],
+                    [''],
+                    ['Показник', 'Значення'],
+                    ['Всього записів', statistics.total],
+                    ['Оброблено', statistics.processed],
+                    ['Вхідних платежів', statistics.incoming],
+                    ['Вихідних платежів', statistics.outgoing]
+                ];
+
+                // Створюємо worksheet для даних
+                const ws = XLSX.utils.aoa_to_sheet(exportData);
+                
+                // Створюємо worksheet для статистики
+                const wsStats = XLSX.utils.aoa_to_sheet(statsData);
+                
+                // Додаємо worksheet до workbook
+                XLSX.utils.book_append_sheet(wb, ws, 'Оброблені дані');
+                XLSX.utils.book_append_sheet(wb, wsStats, 'Статистика');
+                
+                // Генеруємо файл та завантажуємо
+                const timestamp = new Date().toISOString().slice(0, 10);
+                XLSX.writeFile(wb, `processed_data_${timestamp}.xlsx`);
+                
+                updateStatus('Файл успішно завантажено', 'success');
+            } catch (error) {
+                updateStatus(`Помилка завантаження: ${error.message}`, 'error');
+            }
+        }
+
+        /**
+         * Оновлення статусу
+         * @param {string} message - Повідомлення
+         * @param {string} type - Тип статусу ('success', 'error', '')
+         */
+        function updateStatus(message, type) {
+            status.textContent = message;
+            status.className = 'status';
+            if (type) status.classList.add(type);
+        }
+    </script>
+</body>
+</html>

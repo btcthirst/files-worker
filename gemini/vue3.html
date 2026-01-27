@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Об'єднання Даних (XLSX / DOCX)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Vue 3 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <!-- SheetJS (XLSX) -->
+    <script src="https://cdn.sheetjs.com/xlsx-latest/package/dist/xlsx.full.min.js"></script>
+    <!-- Mammoth.js (DOCX) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        /* Стилі для зони drag-and-drop */
+        .drag-active {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+            transform: scale(1.01);
+        }
+        /* Запобігаємо подіям на дітях, щоб уникнути мерехтіння dragleave */
+        .pointer-events-none-children * {
+            pointer-events: none;
+        }
+        [v-cloak] { display: none; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen font-sans">
+    <div id="app" class="container mx-auto p-4 max-w-6xl" v-cloak @dragover.prevent @drop.prevent>
+        
+        <!-- Header -->
+        <header class="mb-8 text-center">
+            <h1 class="text-3xl font-bold text-gray-800 mb-2">Об'єднання Таблиць</h1>
+            <p class="text-gray-600">Завантажте .xlsx або .docx файли, щоб звести дані по ПІБ</p>
+        </header>
+
+        <!-- Main Logic -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            
+            <!-- Left Column: Upload & Control -->
+            <div class="lg:col-span-1 space-y-6">
+                
+                <!-- Upload Zone -->
+                <div 
+                    class="border-2 border-dashed border-gray-300 rounded-xl p-8 text-center transition-all cursor-pointer bg-white shadow-sm hover:border-blue-400 pointer-events-none-children relative"
+                    :class="{ 'drag-active': isDragging }"
+                    @dragenter.prevent="onDragEnter"
+                    @dragover.prevent
+                    @dragleave.prevent="onDragLeave"
+                    @drop.prevent="handleDrop"
+                    @click="triggerFileInput"
+                >
+                    <input type="file" ref="fileInput" multiple accept=".xlsx,.docx" class="hidden" @change="handleFileSelect">
+                    
+                    <!-- Overlay for drag state -->
+                    <div v-if="isDragging" class="absolute inset-0 bg-blue-50/50 flex items-center justify-center rounded-xl z-10">
+                        <p class="text-blue-600 font-bold text-lg">Відпустіть файли тут</p>
+                    </div>
+
+                    <i data-lucide="upload-cloud" class="mx-auto h-12 w-12 text-gray-400 mb-3"></i>
+                    <p class="text-gray-700 font-medium">Натисніть або перетягніть файли сюди</p>
+                    <p class="text-sm text-gray-400 mt-1">Підтримуються .xlsx та .docx</p>
+                </div>
+
+                <!-- Error Alert -->
+                <div v-if="errorMessage" class="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded relative" role="alert">
+                    <strong class="font-bold">Помилка!</strong>
+                    <span class="block sm:inline">{{ errorMessage }}</span>
+                    <span class="absolute top-0 bottom-0 right-0 px-4 py-3" @click="errorMessage = ''">
+                        <i data-lucide="x" class="w-4 h-4 cursor-pointer"></i>
+                    </span>
+                </div>
+
+                <!-- File List -->
+                <div v-if="files.length > 0" class="bg-white rounded-xl shadow-sm border border-gray-200 p-4">
+                    <div class="flex justify-between items-center mb-3">
+                        <h3 class="font-semibold text-gray-700">Файли ({{ files.length }})</h3>
+                        <button @click="reset" class="text-xs text-red-500 hover:underline">Очистити все</button>
+                    </div>
+                    <ul class="space-y-2 max-h-60 overflow-y-auto">
+                        <li v-for="(file, index) in files" :key="index" class="flex items-center justify-between text-sm p-2 bg-gray-50 rounded">
+                            <div class="flex items-center space-x-2 truncate">
+                                <i :data-lucide="getFileIcon(file.name)" class="w-4 h-4 text-gray-500 flex-shrink-0"></i>
+                                <span class="truncate max-w-[180px]" :title="file.name">{{ file.name }}</span>
+                            </div>
+                            <span v-if="file.status === 'done'" class="text-green-500 text-xs font-bold">OK</span>
+                            <span v-else-if="file.status === 'error'" class="text-red-500 text-xs font-bold">Err</span>
+                            <span v-else class="text-blue-500 text-xs animate-pulse">Load...</span>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- Actions -->
+                <div v-if="files.length > 0" class="space-y-3">
+                    <button 
+                        @click="processMerge" 
+                        :disabled="isProcessing || rawRows.length === 0"
+                        class="w-full py-3 px-4 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 text-white rounded-lg font-medium shadow-md transition-colors flex justify-center items-center gap-2"
+                    >
+                        <i data-lucide="merge" class="w-5 h-5"></i>
+                        <span>{{ isProcessing ? 'Обробка...' : 'Звести дані' }}</span>
+                    </button>
+
+                    <button 
+                        v-if="mergedData.length > 0"
+                        @click="downloadExcel" 
+                        class="w-full py-3 px-4 bg-green-600 hover:bg-green-700 text-white rounded-lg font-medium shadow-md transition-colors flex justify-center items-center gap-2"
+                    >
+                        <i data-lucide="download" class="w-5 h-5"></i>
+                        <span>Завантажити Excel</span>
+                    </button>
+                </div>
+                
+                <!-- Stats -->
+                <div v-if="mergedData.length > 0" class="bg-blue-50 border border-blue-100 rounded-lg p-4 text-sm text-blue-800">
+                    <p>Знайдено унікальних записів: <strong>{{ mergedData.length }}</strong></p>
+                    <p class="mt-1">Всього рядків оброблено: <strong>{{ rawRows.length }}</strong></p>
+                </div>
+
+            </div>
+
+            <!-- Right Column: Preview -->
+            <div class="lg:col-span-2 bg-white rounded-xl shadow-sm border border-gray-200 flex flex-col h-[600px]">
+                <div class="p-4 border-b border-gray-100 bg-gray-50 rounded-t-xl flex justify-between items-center">
+                    <h2 class="font-semibold text-gray-700">Попередній перегляд результату</h2>
+                    <span class="text-xs text-gray-500">Показано перші 100 записів</span>
+                </div>
+                
+                <div class="flex-1 overflow-auto p-0 relative">
+                    <div v-if="mergedData.length === 0" class="absolute inset-0 flex flex-col items-center justify-center text-gray-400">
+                        <i data-lucide="table" class="w-16 h-16 mb-2 opacity-20"></i>
+                        <p>Дані відсутні</p>
+                    </div>
+
+                    <table v-else class="w-full text-sm text-left border-collapse">
+                        <thead class="text-xs text-gray-700 uppercase bg-gray-100 sticky top-0 shadow-sm z-10">
+                            <tr>
+                                <th v-for="header in headers" :key="header" class="px-4 py-3 border-b border-gray-200 font-bold whitespace-nowrap bg-gray-100">
+                                    {{ header }}
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr v-for="(row, idx) in mergedData.slice(0, 100)" :key="idx" class="bg-white border-b hover:bg-gray-50">
+                                <td v-for="header in headers" :key="header + idx" class="px-4 py-2 border-b border-gray-100 truncate max-w-[200px]" :title="row[header]">
+                                    {{ row[header] }}
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <script>
+        // Import markRaw is crucial for File objects in Vue 3
+        const { createApp, ref, computed, nextTick, onMounted, onUnmounted, markRaw } = Vue;
+
+        createApp({
+            setup() {
+                const isDragging = ref(false);
+                const isProcessing = ref(false);
+                const errorMessage = ref("");
+                const files = ref([]);
+                const rawRows = ref([]);
+                const mergedData = ref([]);
+                const headers = ref([]);
+                const fileInput = ref(null);
+                
+                let dragCounter = 0;
+
+                // --- Drag & Drop Handlers ---
+
+                const onDragEnter = (e) => {
+                    dragCounter++;
+                    isDragging.value = true;
+                };
+
+                const onDragLeave = (e) => {
+                    dragCounter--;
+                    if (dragCounter <= 0) {
+                        isDragging.value = false;
+                        dragCounter = 0;
+                    }
+                };
+
+                const handleDrop = (event) => {
+                    isDragging.value = false;
+                    dragCounter = 0;
+                    errorMessage.value = "";
+                    
+                    try {
+                        const dt = event.dataTransfer;
+                        console.log(event.dataTransfer)
+                        if (!dt || !dt.files || dt.files.length === 0) return;
+                        
+                        const droppedFiles = Array.from(dt.files);
+                        addFiles(droppedFiles);
+                    } catch (e) {
+                        console.error("Drop Error:", e);
+                        errorMessage.value = "Помилка при перетягуванні: " + e.message;
+                    }
+                };
+
+                const triggerFileInput = () => fileInput.value.click();
+
+                const handleFileSelect = (event) => {
+                    if (!event.target.files.length) return;
+                    const selectedFiles = Array.from(event.target.files);
+                    addFiles(selectedFiles);
+                    event.target.value = null; 
+                };
+
+                const preventDefaults = (e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                };
+
+                onMounted(() => {
+                    window.addEventListener('dragover', preventDefaults);
+                    window.addEventListener('drop', preventDefaults);
+                });
+
+                onUnmounted(() => {
+                    window.removeEventListener('dragover', preventDefaults);
+                    window.removeEventListener('drop', preventDefaults);
+                });
+
+                // --- File Processing ---
+
+                const addFiles = (newFiles) => {
+                    if (typeof XLSX === 'undefined') {
+                        errorMessage.value = "Бібліотека SheetJS не завантажилась. Перевірте інтернет.";
+                        return;
+                    }
+                    if (typeof mammoth === 'undefined') {
+                        errorMessage.value = "Бібліотека Mammoth.js не завантажилась. Перевірте інтернет.";
+                        return;
+                    }
+
+                    newFiles.forEach(file => {
+                        // Валідація розміру (0 байт часто викликають помилку читання)
+                        if (file.size === 0) {
+                            console.warn(`Файл ${file.name} порожній.`);
+                            // Можна додати повідомлення, якщо критично
+                            return;
+                        }
+
+                        const validExts = ['.xlsx', '.xls', '.docx'];
+                        const isValid = validExts.some(ext => file.name.toLowerCase().endsWith(ext));
+
+                        if (!isValid) {
+                            errorMessage.value = `Файл "${file.name}" не підтримується. Тільки .xlsx або .docx`;
+                            return;
+                        }
+
+                        const fileObj = { 
+                            // Використовуємо markRaw, щоб Vue не робив Proxy з File об'єкта.
+                            // Це критично для коректної роботи FileReader/ArrayBuffer.
+                            file: markRaw(file), 
+                            name: file.name, 
+                            status: 'loading' 
+                        };
+                        
+                        // Додаємо в масив, а потім дістаємо реактивну версію
+                        files.value.push(fileObj);
+                        const reactiveFileObj = files.value[files.value.length - 1];
+                        
+                        parseFile(reactiveFileObj);
+                    });
+                };
+
+                const parseFile = async (fileObj) => {
+                    try {
+                        const buffer = await readFileAsArrayBuffer(fileObj.file);
+                        let rows = [];
+
+                        if (fileObj.name.toLowerCase().endsWith('.docx')) {
+                            rows = await parseDocx(buffer);
+                        } else {
+                            rows = parseExcel(buffer);
+                        }
+
+                        if (rows.length > 0) {
+                            rawRows.value.push(...rows);
+                            fileObj.status = 'done';
+                            if (errorMessage.value.includes('не підтримується')) errorMessage.value = "";
+                        } else {
+                            fileObj.status = 'done';
+                            console.warn(`Файл ${fileObj.name} не містить даних.`);
+                        }
+                    } catch (e) {
+                        console.error("Parse error:", e);
+                        fileObj.status = 'error';
+                        errorMessage.value = `Помилка читання файлу ${fileObj.name}: ${e.message}`;
+                    }
+                };
+
+                const readFileAsArrayBuffer = async (file) => {
+                    // Спочатку пробуємо сучасний API, який надійніший
+                    if (file.arrayBuffer) {
+                        try {
+                            return await file.arrayBuffer();
+                        } catch (e) {
+                            console.warn("ArrayBuffer API failed, trying FileReader fallback...", e);
+                        }
+                    }
+
+                    // Fallback для старіших браузерів
+                    return new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = (e) => resolve(e.target.result);
+                        reader.onerror = (e) => reject(new Error("FileReader error: " + (reader.error?.message || "Unknown error")));
+                        reader.readAsArrayBuffer(file);
+                    });
+                };
+
+                const parseExcel = (buffer) => {
+                    const workbook = XLSX.read(buffer, { type: 'array' });
+                    let allRows = [];
+                    workbook.SheetNames.forEach(sheetName => {
+                        const sheet = workbook.Sheets[sheetName];
+                        const jsonData = XLSX.utils.sheet_to_json(sheet, { defval: "" });
+                        allRows = allRows.concat(jsonData);
+                    });
+                    return allRows;
+                };
+
+                const parseDocx = async (buffer) => {
+                    try {
+                        const result = await mammoth.convertToHtml({ arrayBuffer: buffer });
+                        const html = result.value;
+                        const parser = new DOMParser();
+                        const doc = parser.parseFromString(html, 'text/html');
+                        const tables = doc.querySelectorAll('table');
+                        
+                        let allRows = [];
+                        tables.forEach(table => {
+                            const rows = Array.from(table.querySelectorAll('tr'));
+                            if (rows.length < 2) return; 
+
+                            const headers = Array.from(rows[0].querySelectorAll('td, th'))
+                                .map(cell => cell.textContent.trim());
+
+                            for (let i = 1; i < rows.length; i++) {
+                                const cells = Array.from(rows[i].querySelectorAll('td'));
+                                let rowObj = {};
+                                headers.forEach((header, index) => {
+                                    const key = header || `Column_${index}`;
+                                    const val = cells[index] ? cells[index].textContent.trim() : "";
+                                    rowObj[key] = val;
+                                });
+                                allRows.push(rowObj);
+                            }
+                        });
+                        return allRows;
+                    } catch (err) {
+                        console.error("Mammoth error:", err);
+                        throw err;
+                    }
+                };
+
+                // --- Merging Logic ---
+
+                const normalizeText = (text) => {
+                    if (text === null || text === undefined) return "";
+                    return String(text).trim();
+                };
+
+                const generateMergeKey = (row) => {
+                    const keys = Object.keys(row);
+                    const lowerKeys = keys.reduce((acc, k) => {
+                        acc[k.toLowerCase()] = k;
+                        return acc;
+                    }, {});
+
+                    const pibVariants = ['піб', 'піб (прізвище ім\'я по батькові)', 'ф и о', 'full name', 'name', 'pib'];
+                    for (const v of pibVariants) {
+                        if (lowerKeys[v]) {
+                            const val = normalizeText(row[lowerKeys[v]]);
+                            if (val) return val;
+                        }
+                    }
+
+                    let parts = [];
+                    if (lowerKeys['прізвище']) parts.push(normalizeText(row[lowerKeys['прізвище']]));
+                    if (lowerKeys['ім\'я']) parts.push(normalizeText(row[lowerKeys['ім\'я']]));
+                    if (lowerKeys['побатькові']) parts.push(normalizeText(row[lowerKeys['побатькові']]));
+
+                    if (parts.length > 0 && parts[0]) { 
+                        return parts.filter(Boolean).join(" ");
+                    }
+                    return null;
+                };
+
+                const processMerge = () => {
+                    isProcessing.value = true;
+                    errorMessage.value = "";
+                    
+                    setTimeout(() => {
+                        try {
+                            const mergedMap = new Map();
+                            const allHeaders = new Set();
+                            const KEY_COL = "ПІБ (Зведене)";
+                            allHeaders.add(KEY_COL);
+
+                            rawRows.value.forEach(row => {
+                                const mergeKey = generateMergeKey(row);
+                                if (!mergeKey) return; 
+                                
+                                const normalizedKey = mergeKey.toLowerCase();
+
+                                if (!mergedMap.has(normalizedKey)) {
+                                    mergedMap.set(normalizedKey, { [KEY_COL]: mergeKey });
+                                }
+
+                                const existingEntry = mergedMap.get(normalizedKey);
+
+                                Object.keys(row).forEach(key => {
+                                    const cleanKey = key.trim();
+                                    const val = normalizeText(row[key]);
+                                    
+                                    if (!val) return; 
+                                    
+                                    allHeaders.add(cleanKey);
+
+                                    const existingVal = existingEntry[cleanKey];
+                                    
+                                    if (existingVal !== undefined && existingVal !== null && existingVal !== "") {
+                                        const currentVals = String(existingVal).split(' / ');
+                                        if (!currentVals.includes(val)) {
+                                            existingEntry[cleanKey] = currentVals.concat(val).join(' / ');
+                                        }
+                                    } else {
+                                        existingEntry[cleanKey] = val;
+                                    }
+                                });
+                            });
+
+                            const result = Array.from(mergedMap.values());
+                            const headerList = Array.from(allHeaders);
+                            const pibIdx = headerList.indexOf(KEY_COL);
+                            if (pibIdx > -1) {
+                                headerList.splice(pibIdx, 1);
+                                headerList.unshift(KEY_COL);
+                            }
+
+                            mergedData.value = result;
+                            headers.value = headerList;
+
+                            if (result.length === 0) {
+                                errorMessage.value = "Дані оброблено, але не знайдено записів з ПІБ.";
+                            }
+
+                        } catch (e) {
+                            console.error("Merge error:", e);
+                            errorMessage.value = "Помилка при зведенні: " + e.message;
+                        } finally {
+                            isProcessing.value = false;
+                            nextTick(() => lucide.createIcons());
+                        }
+                    }, 100);
+                };
+
+                const downloadExcel = () => {
+                    try {
+                        const ws = XLSX.utils.json_to_sheet(mergedData.value, { header: headers.value });
+                        const wb = XLSX.utils.book_new();
+                        XLSX.utils.book_append_sheet(wb, ws, "Зведені Дані");
+                        XLSX.writeFile(wb, "Зведена_таблиця.xlsx");
+                    } catch (e) {
+                        errorMessage.value = "Помилка при збереженні Excel: " + e.message;
+                    }
+                };
+
+                const reset = () => {
+                    files.value = [];
+                    rawRows.value = [];
+                    mergedData.value = [];
+                    headers.value = [];
+                    errorMessage.value = "";
+                };
+
+                const getFileIcon = (name) => {
+                    if (name.endsWith('.xlsx') || name.endsWith('.xls')) return 'file-spreadsheet';
+                    if (name.endsWith('.docx')) return 'file-type-2';
+                    return 'file';
+                };
+
+                nextTick(() => {
+                    lucide.createIcons();
+                });
+
+                return {
+                    isDragging,
+                    isProcessing,
+                    errorMessage,
+                    files,
+                    fileInput,
+                    rawRows,
+                    mergedData,
+                    headers,
+                    triggerFileInput,
+                    handleFileSelect,
+                    onDragEnter,
+                    onDragLeave,
+                    handleDrop,
+                    processMerge,
+                    downloadExcel,
+                    reset,
+                    getFileIcon
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
